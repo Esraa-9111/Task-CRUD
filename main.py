@@ -1,6 +1,16 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
 import connect_with_db as db
+import os
+from dotenv import load_dotenv
+from supabase import Client, create_client
+
+load_dotenv()
+
+url:str =os.getenv('SUPABASE_URL')
+key:str =os.getenv('SUPABASE_KEY')
+
+supabase:Client = create_client(url, key)
 
 @asynccontextmanager
 async def lifespan(FastAPI):
