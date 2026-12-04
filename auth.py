@@ -1,5 +1,5 @@
 from fastapi import HTTPException, APIRouter, Depends, Request
-from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, EmailStr
 import os
 from dotenv import load_dotenv
@@ -7,6 +7,7 @@ from supabase import Client, create_client,AuthApiError,AuthWeakPasswordError
 import jwt
 from jwt import PyJWTError
 from typing import Annotated
+
 
 router= APIRouter(prefix="/auth", tags=["auth"])
 
@@ -17,16 +18,13 @@ key:str =os.getenv('SUPABASE_KEY')
 
 supabase:Client = create_client(url, key)
 
-oauth2 = OAuth2PasswordBearer(tokenUrl="http://localhost:8000")
-
-secret_key = "0a1c28c9-87e8-4859-a6cc-336850d0f753"
-algorithm = "HS256"
+security= HTTPBearer()
 
 class Signup(BaseModel):
     email:EmailStr|None=None
     password:str|None=None
 
-@router.post("/auth/signup", status_code=201)
+@router.post("/signup", status_code=201)
 async def signup(signup:Signup):
     if (
         signup.email is None or not signup.email.strip()
@@ -43,14 +41,15 @@ async def signup(signup:Signup):
             raise HTTPException(status_code=409, detail="User already registered")
         raise HTTPException(status_code=400, detail=str(e))
    
-@router.post("/auth/login", status_code=200)
+@router.post("/login", status_code=200)
 async def login(login:Signup):
     if (login.email is None or not login.email.strip() or
         login.password is None or not login.password.strip()):
         raise HTTPException(status_code=400, detail="Missing email/password")
     try: 
-        response=supabase.auth.sign_in_with_password({"email": login.email, "password": login.password})
-        return response.session.access_token
+        supabase.auth.sign_in_with_password({"email": login.email, "password": login.password})
+        response=supabase.auth.get_session()
+        return {"access_token":response.access_token, "refresh_token":response.refresh_token}
     except:
         raise HTTPException(status_code=401, detail="Invalid login credentials")
 
@@ -59,13 +58,17 @@ async def public_info():
     return {"message": "Welcome stranger! this info is public."}
 
 @router.get("/protected/profile")
-async def protected_profile(request: Request):
-    auth_header = request.headers.get("Authorization")
-    if not auth_header:
-        raise HTTPException(
-                status_code=401,
-                detail="Access token required"
-            )
-    token = auth_header.removeprefix("Bearer ").strip() 
-    return token
+async def protected_profile(credentials: Annotated[HTTPAuthorizationCredentials, Depends(security)]):
+    token = credentials.credentials
+    try:
+        response=supabase.auth.get_user(token)
+        if response:
+            return {"id":response.user.id, "email": response.user.email, "account-created date":response.user.created_at}
+        else:
+            raise HTTPException(status_code=401, detail="Invalid token")
+    except Exception as e:
+        print(f"Auth error: {e}")
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+        
+
     
