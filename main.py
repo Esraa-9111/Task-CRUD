@@ -1,8 +1,9 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Depends, Query
 from pydantic import BaseModel, EmailStr
 import connect_with_db as db
 import auth
+from typing import Annotated
 
 @asynccontextmanager
 async def lifespan(FastAPI):
@@ -20,7 +21,11 @@ class UpdateTasks(BaseModel):
     done :bool|None =False
 
 app = FastAPI(lifespan=lifespan)
-app.include_router(auth.router)
+
+app.include_router(auth.auth_router)
+app.include_router(auth.public_router)
+app.include_router(auth.protected_router, dependencies=[Depends(auth.protected_profile)])
+app.include_router(db.router, dependencies=[Depends(auth.protected_profile)])
 
 @app.get("/")
 async def root():
@@ -30,18 +35,18 @@ async def root():
 async def health():
     return { "status" : "ok" }
 
-@app.get("/tasks")
+@db.router.get("/tasks")
 async def task():
     return db.list_tasks()
 
-@app.get("/tasks/{id}")
+@db.router.get("/tasks/{id}")
 async def tasks_id(id : int):
     for task in db.list_tasks():
         if task.id == id:
             return task
     raise HTTPException(status_code=404, detail = f"item {id} not found")
 
-@app.post("/tasks", status_code=201)
+@db.router.post("/tasks", status_code=201)
 async def add_task(task: CreatTasks):
     if task.title is None or not task.title.strip():
          raise HTTPException(status_code=400, detail = "Title cannot be empty" )
@@ -51,7 +56,7 @@ async def add_task(task: CreatTasks):
         db.create_tasks(new_task)
     return new_task
               
-@app.put("/tasks/{id}")
+@db.router.put("/tasks/{id}")
 async def update_task(new_task:UpdateTasks):
     for task in db.list_tasks():
         if task.id == new_task.id:
@@ -65,7 +70,7 @@ async def update_task(new_task:UpdateTasks):
                 return task
     raise HTTPException(status_code=404, detail= f"item {new_task.id} not found")      
 
-@app.delete("/task/{id}", status_code=204)
+@db.router.delete("/task/{id}", status_code=204)
 async def delete_task(id: int):
     idlist=[]
     for task in db.list_tasks():
@@ -75,6 +80,6 @@ async def delete_task(id: int):
     if id not in idlist:        
         raise HTTPException(status_code=404, detail= f"task {id} is not found")
 
-@app.delete("/task", status_code=204)
+@db.router.delete("/task", status_code=204)
 async def delete_all():
     db.delete_tasks()

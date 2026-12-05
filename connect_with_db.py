@@ -1,7 +1,9 @@
 import os
 from sqlmodel import SQLModel, Field, create_engine,Session,select
 from dotenv import load_dotenv
+from fastapi import APIRouter
 
+router= APIRouter(prefix="/db", tags=["Tasks"])
 
 load_dotenv()
 
@@ -64,8 +66,6 @@ def update_tasks(task:Tasks):
         session.commit()
         session.refresh(updated_task)
         return updated_task
-        
-
 
 def delete_tasks(id: int | None = None):
     with Session(engine) as session:
